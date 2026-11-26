@@ -1,14 +1,13 @@
 import { Request, Response } from 'express';
-import { prisma } from '../config/database';
+import { AnnouncementModel } from '../models/announcement.model';
+import { UserModel } from '../models/user.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
 // GET /api/announcements — Ambil semua riwayat pengumuman
 export const getAnnouncements = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-        const announcements = await prisma.announcement.findMany({
-            orderBy: { createdAt: 'desc' },
-        });
+        const announcements = await AnnouncementModel.findAll();
 
         res.json({
             status: 'success',
@@ -47,27 +46,22 @@ export const createAnnouncement = async (req: AuthenticatedRequest, res: Respons
         // Tentukan nama author
         let resolvedAuthor = authorName || 'Admin';
         if (req.user?.id) {
-            const user = await prisma.user.findUnique({
-                where: { id: req.user.id },
-                select: { name: true },
-            });
+            const user = await UserModel.findByIdBasic(req.user.id);
             if (user?.name) {
                 resolvedAuthor = user.name;
             }
         }
 
-        const newAnnouncement = await prisma.announcement.create({
-            data: {
-                title: announcementTitle,
-                category: announcementCategory,
-                urgency: announcementUrgency,
-                content: announcementContent,
-                location: announcementLocation,
-                eventDate: announcementEventDate,
-                eventTime: announcementEventTime,
-                targetWarga: announcementTarget,
-                authorName: resolvedAuthor,
-            },
+        const newAnnouncement = await AnnouncementModel.create({
+            title: announcementTitle,
+            category: announcementCategory,
+            urgency: announcementUrgency,
+            content: announcementContent,
+            location: announcementLocation,
+            eventDate: announcementEventDate,
+            eventTime: announcementEventTime,
+            targetWarga: announcementTarget,
+            authorName: resolvedAuthor,
         });
 
         // Broadcast real-time jika ada client socket terhubung
@@ -99,9 +93,7 @@ export const deleteAnnouncement = async (req: Request, res: Response): Promise<v
             return;
         }
 
-        await prisma.announcement.delete({
-            where: { id },
-        });
+        await AnnouncementModel.delete(id);
 
         res.json({
             status: 'success',
@@ -126,18 +118,15 @@ export const updateAnnouncement = async (req: Request, res: Response): Promise<v
 
         const { title, judul, category, kategori, urgency, urgensi, content, isi, location, lokasi, eventDate, tanggal, eventTime, jam, targetWarga, target_warga } = req.body;
 
-        const updated = await prisma.announcement.update({
-            where: { id },
-            data: {
-                ...(title || judul ? { title: title || judul } : {}),
-                ...(category || kategori ? { category: category || kategori } : {}),
-                ...(urgency || urgensi ? { urgency: urgency || urgensi } : {}),
-                ...(content || isi ? { content: content || isi } : {}),
-                ...(location !== undefined || lokasi !== undefined ? { location: location ?? lokasi } : {}),
-                ...(eventDate !== undefined || tanggal !== undefined ? { eventDate: eventDate ?? tanggal } : {}),
-                ...(eventTime !== undefined || jam !== undefined ? { eventTime: eventTime ?? jam } : {}),
-                ...(targetWarga !== undefined || target_warga !== undefined ? { targetWarga: targetWarga ?? target_warga } : {}),
-            },
+        const updated = await AnnouncementModel.update(id, {
+            ...(title || judul ? { title: title || judul } : {}),
+            ...(category || kategori ? { category: category || kategori } : {}),
+            ...(urgency || urgensi ? { urgency: urgency || urgensi } : {}),
+            ...(content || isi ? { content: content || isi } : {}),
+            ...(location !== undefined || lokasi !== undefined ? { location: location ?? lokasi } : {}),
+            ...(eventDate !== undefined || tanggal !== undefined ? { eventDate: eventDate ?? tanggal } : {}),
+            ...(eventTime !== undefined || jam !== undefined ? { eventTime: eventTime ?? jam } : {}),
+            ...(targetWarga !== undefined || target_warga !== undefined ? { targetWarga: targetWarga ?? target_warga } : {}),
         });
 
         res.json({

@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
-import { prisma } from '../config/database';
+import { UserModel } from '../models/user.model';
+import { BillModel } from '../models/bill.model';
+import { TransactionModel } from '../models/transaction.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
@@ -29,25 +31,13 @@ export const getMyBill = async (req: AuthenticatedRequest, res: Response): Promi
             return;
         }
 
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { id: true, name: true, address: true },
-        });
+        const user = await UserModel.findByIdBasic(userId);
 
         const residentName = user?.name || req.user?.name || 'Warga';
         const residentUnit = user?.address || '-';
 
         // Query tagihan strictly berdasarkan userId (tanpa auto-create Rp 175.000)
-        const userBills = await prisma.bill.findMany({
-            where: { userId },
-            orderBy: { createdAt: 'desc' },
-            include: {
-                transactions: {
-                    orderBy: { createdAt: 'desc' },
-                    take: 1,
-                },
-            },
-        });
+        const userBills = await BillModel.findByUserIdWithLatestTx(userId);
 
         const unpaidBills = userBills.filter((b) => b.status === 'UNPAID');
         const paidBills = userBills.filter((b) => b.status === 'PAID');
@@ -115,10 +105,7 @@ export const createQrisTransaction = async (req: AuthenticatedRequest, res: Resp
     try {
         const { billId, amount, residentName, unit } = req.body;
         const user = req.user?.id
-            ? await prisma.user.findUnique({
-                  where: { id: req.user.id },
-                  select: { id: true, name: true, address: true },
-              })
+            ? await UserModel.findByIdBasic(req.user.id)
             : null;
 
         const parsedAmount = amount !== undefined && amount !== null ? parseInt(String(amount), 10) : 0;
@@ -132,18 +119,16 @@ export const createQrisTransaction = async (req: AuthenticatedRequest, res: Resp
         // Dummy data QRIS standar (EMVCo payload simulation)
         const qrisData = `00020101021226600016ID.GATELAND.WWW01189360091100202608050215GATELANDPAY010303UME51440014ID.LINKAJA.WWW0215202608101750005204581253033605406${targetAmount}5802ID5913GATELAND RT046007BANDUNG62170713${transactionId}6304`;
 
-        const transaction = await prisma.transaction.create({
-            data: {
-                id: transactionId,
-                billId: billId ? parseInt(String(billId), 10) : null,
-                userId: req.user?.id || null,
-                residentName: name,
-                unit: targetUnit,
-                amount: targetAmount,
-                paymentChannel: 'QRIS',
-                status: 'PENDING',
-                qrisData,
-            }
+        const transaction = await TransactionModel.create({
+            id: transactionId,
+            billId: billId ? parseInt(String(billId), 10) : null,
+            userId: req.user?.id || null,
+            residentName: name,
+            unit: targetUnit,
+            amount: targetAmount,
+            paymentChannel: 'QRIS',
+            status: 'PENDING',
+            qrisData,
         });
 
         // Beritahu admin lewat Socket.IO bahwa ada transaksi QRIS sedang dibuka
@@ -187,64 +172,44 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
         let transaction = null;
 
         if (transactionId) {
-            transaction = await prisma.transaction.findUnique({
-                where: { id: transactionId },
-                include: { bill: true }
-            });
+            transaction = await TransactionModel.findByIdWithBill(transactionId);
         } else {
             // Ambil transaksi PENDING QRIS terbaru jika id tidak dikirim
-            transaction = await prisma.transaction.findFirst({
-                where: {
-                    paymentChannel: 'QRIS',
-                    status: 'PENDING'
-                },
-                orderBy: { createdAt: 'desc' },
-                include: { bill: true }
-            });
+            transaction = await TransactionModel.findLatestPendingQris();
         }
 
         if (!transaction) {
             // Jika tidak ada transaksi pending, langsung buat transaksi simulasi lunas
             const newTrxId = `TRX-QRIS-${Date.now()}`;
-            transaction = await prisma.transaction.create({
-                data: {
+            transaction = await TransactionModel.create(
+                {
                     id: newTrxId,
                     residentName: 'Sabila Aulia',
                     unit: 'Unit 1',
                     amount: 175000,
                     paymentChannel: 'QRIS',
                     status: 'SETTLEMENT',
-                    paidAt: new Date()
+                    paidAt: new Date(),
                 },
-                include: { bill: true }
-            });
+                true
+            );
         } else {
             // Update status transaksi menjadi SETTLEMENT (PAID)
-            transaction = await prisma.transaction.update({
-                where: { id: transaction.id },
-                data: {
-                    status: 'SETTLEMENT',
-                    paidAt: new Date()
-                },
-                include: { bill: true }
-            });
+            transaction = await TransactionModel.updateStatus(
+                transaction.id,
+                'SETTLEMENT',
+                new Date(),
+                true
+            );
 
             // Update tagihan terkait menjadi PAID
             if (transaction.billId) {
-                await prisma.bill.update({
-                    where: { id: transaction.billId },
-                    data: { status: 'PAID' }
-                });
+                await BillModel.updateStatus(transaction.billId, 'PAID');
             } else if (transaction.userId) {
                 // Cari bill milik user ini yang masih UNPAID
-                const bill = await prisma.bill.findFirst({
-                    where: { userId: transaction.userId, status: 'UNPAID' }
-                });
+                const bill = await BillModel.findFirstUnpaidByUser(transaction.userId);
                 if (bill) {
-                    await prisma.bill.update({
-                        where: { id: bill.id },
-                        data: { status: 'PAID' }
-                    });
+                    await BillModel.updateStatus(bill.id, 'PAID');
                 }
             }
         }
@@ -284,9 +249,7 @@ export const checkPaymentStatus = async (req: Request, res: Response): Promise<v
     try {
         const id = req.params['id'] as string;
 
-        const transaction = await prisma.transaction.findUnique({
-            where: { id }
-        });
+        const transaction = await TransactionModel.findById(id);
 
         if (!transaction) {
             res.status(404).json({
@@ -321,13 +284,8 @@ export const checkPaymentStatus = async (req: Request, res: Response): Promise<v
 export const getAdminPayments = async (req: Request, res: Response): Promise<void> => {
     try {
         const [transactions, bills] = await Promise.all([
-            prisma.transaction.findMany({
-                orderBy: { createdAt: 'desc' },
-                take: 50,
-            }),
-            prisma.bill.findMany({
-                orderBy: { createdAt: 'desc' },
-            }),
+            TransactionModel.findAll(50),
+            BillModel.findAll(),
         ]);
 
         // Hitung total terkumpul dari transaksi SETTLEMENT
@@ -408,22 +366,17 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
 
         if (userId) {
             const targetUserId = parseInt(userId.toString(), 10);
-            const targetUser = await prisma.user.findUnique({
-                where: { id: targetUserId },
-                select: { id: true, name: true, address: true },
-            });
+            const targetUser = await UserModel.findByIdBasic(targetUserId);
 
-            const bill = await prisma.bill.create({
-                data: {
-                    residentName: residentName || targetUser?.name || 'Warga GateLand',
-                    unit: unit || targetUser?.address || 'GateLand',
-                    month: billMonth,
-                    description: billDescription,
-                    amount: parsedAmount,
-                    dueDate: billDueDate,
-                    status: 'UNPAID',
-                    userId: targetUserId,
-                },
+            const bill = await BillModel.create({
+                residentName: residentName || targetUser?.name || 'Warga GateLand',
+                unit: unit || targetUser?.address || 'GateLand',
+                month: billMonth,
+                description: billDescription,
+                amount: parsedAmount,
+                dueDate: billDueDate,
+                status: 'UNPAID',
+                userId: targetUserId,
             });
 
             try {
@@ -441,10 +394,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
         }
 
         // Tagihan massal dari Admin untuk warga terdaftar saat ini
-        const residentUsers = await prisma.user.findMany({
-            where: { role: 'USER' },
-            select: { id: true, name: true, address: true },
-        });
+        const residentUsers = await UserModel.findResidents();
 
         let targetUsers = residentUsers;
         if (sasaran === 'blok' || (residentName === 'Warga Blok Terpilih' && unit)) {
@@ -469,21 +419,17 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
         }
 
         if (targetUsers.length > 0) {
-            const createdBills = await prisma.$transaction(
-                targetUsers.map((u) =>
-                    prisma.bill.create({
-                        data: {
-                            userId: u.id,
-                            residentName: u.name,
-                            unit: u.address || (unit && !String(unit).startsWith('[') ? String(unit) : 'GateLand'),
-                            month: billMonth,
-                            description: billDescription,
-                            amount: parsedAmount,
-                            dueDate: billDueDate,
-                            status: 'UNPAID',
-                        },
-                    })
-                )
+            const createdBills = await BillModel.createManyInTransaction(
+                targetUsers.map((u) => ({
+                    userId: u.id,
+                    residentName: u.name,
+                    unit: u.address || (unit && !String(unit).startsWith('[') ? String(unit) : 'GateLand'),
+                    month: billMonth,
+                    description: billDescription,
+                    amount: parsedAmount,
+                    dueDate: billDueDate,
+                    status: 'UNPAID' as const,
+                }))
             );
 
             try {
@@ -500,17 +446,15 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
-        const bill = await prisma.bill.create({
-            data: {
-                residentName: residentName || 'Warga GateLand',
-                unit: unit || 'GateLand',
-                month: billMonth,
-                description: billDescription,
-                amount: parsedAmount,
-                dueDate: billDueDate,
-                status: 'UNPAID',
-                userId: null,
-            },
+        const bill = await BillModel.create({
+            residentName: residentName || 'Warga GateLand',
+            unit: unit || 'GateLand',
+            month: billMonth,
+            description: billDescription,
+            amount: parsedAmount,
+            dueDate: billDueDate,
+            status: 'UNPAID',
+            userId: null,
         });
 
         try {
@@ -536,10 +480,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
 // Mengambil semua daftar tagihan
 export const getBills = async (req: Request, res: Response): Promise<void> => {
     try {
-        const bills = await prisma.bill.findMany({
-            orderBy: { createdAt: 'desc' },
-            include: { transactions: true }
-        });
+        const bills = await BillModel.findAllWithTransactions();
         res.json({
             status: 'success',
             data: bills
@@ -560,9 +501,7 @@ export const verifyPayment = async (req: Request, res: Response): Promise<void> 
         const { decision } = req.body; // 'approved' | 'rejected'
         const status = decision === 'approved' ? 'SETTLEMENT' : 'FAILED';
 
-        const transaction = await prisma.transaction.findUnique({
-            where: { id }
-        });
+        const transaction = await TransactionModel.findById(id);
 
         if (!transaction) {
             res.status(404).json({
@@ -572,19 +511,14 @@ export const verifyPayment = async (req: Request, res: Response): Promise<void> 
             return;
         }
 
-        const updated = await prisma.transaction.update({
-            where: { id },
-            data: {
-                status,
-                paidAt: decision === 'approved' ? new Date() : null,
-            }
-        });
+        const updated = await TransactionModel.updateStatus(
+            id,
+            status,
+            decision === 'approved' ? new Date() : null
+        );
 
         if (transaction.billId && decision === 'approved') {
-            await prisma.bill.update({
-                where: { id: transaction.billId },
-                data: { status: 'PAID' }
-            });
+            await BillModel.updateStatus(transaction.billId, 'PAID');
         }
 
         try {
@@ -621,10 +555,7 @@ export const getMyPaymentHistory = async (req: AuthenticatedRequest, res: Respon
             return;
         }
 
-        const transactions = await prisma.transaction.findMany({
-            where: { userId },
-            orderBy: { createdAt: 'desc' }
-        });
+        const transactions = await TransactionModel.findByUserId(userId);
 
         res.json({
             status: 'success',
@@ -644,10 +575,7 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
     try {
         const { billId, amount, residentName, unit, bankName, senderAccount, notes } = req.body;
         const user = req.user?.id
-            ? await prisma.user.findUnique({
-                  where: { id: req.user.id },
-                  select: { id: true, name: true, address: true },
-              })
+            ? await UserModel.findByIdBasic(req.user.id)
             : null;
 
         const parsedAmount = amount !== undefined && amount !== null ? parseInt(String(amount), 10) : 0;
@@ -660,28 +588,21 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
 
         // Cari bill aktif milik user ini
         const activeBill = billId
-            ? await prisma.bill.findUnique({ where: { id: parseInt(String(billId), 10) } })
+            ? await BillModel.findById(parseInt(String(billId), 10))
             : req.user?.id
-              ? await prisma.bill.findFirst({
-                    where: {
-                        userId: req.user.id,
-                        status: 'UNPAID',
-                    },
-                })
+              ? await BillModel.findFirstUnpaidByUser(req.user.id)
               : null;
 
-        const transaction = await prisma.transaction.create({
-            data: {
-                id: transactionId,
-                billId: activeBill?.id || null,
-                userId: req.user?.id || null,
-                residentName: name,
-                unit: targetUnit,
-                amount: targetAmount,
-                paymentChannel: channelName,
-                status: 'PENDING',
-                qrisData: notes || senderAccount || 'Konfirmasi Transfer Manual Warga',
-            }
+        const transaction = await TransactionModel.create({
+            id: transactionId,
+            billId: activeBill?.id || null,
+            userId: req.user?.id || null,
+            residentName: name,
+            unit: targetUnit,
+            amount: targetAmount,
+            paymentChannel: channelName,
+            status: 'PENDING',
+            qrisData: notes || senderAccount || 'Konfirmasi Transfer Manual Warga',
         });
 
         // Broadcast real-time ke admin website

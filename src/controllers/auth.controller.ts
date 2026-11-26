@@ -1,34 +1,11 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../config/database';
+import { UserModel, userProfileSelect } from '../models/user.model';
 import config from '../config';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { normalizeWhatsapp } from '../utils/phone';
 import { io } from '../index';
-
-const userProfileSelect = {
-    id: true,
-    name: true,
-    email: true,
-    whatsapp: true,
-    address: true,
-    role: true,
-    isVerified: true,
-    nik: true,
-    birthPlaceDate: true,
-    residencyStatus: true,
-    familyCount: true,
-    emergencyContactName: true,
-    emergencyContactPhone: true,
-    rwArea: true,
-    occupancyStatus: true,
-    ownershipType: true,
-    powerWater: true,
-    vehicles: true,
-    photoUrl: true,
-    createdAt: true,
-} as const;
 
 // POST /api/auth/register
 export const register = async (req: Request, res: Response): Promise<void> => {
@@ -54,9 +31,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     // Cek email dan nomor WhatsApp unik dengan error spesifik per field
     const [existingEmail, existingWhatsapp] = await Promise.all([
-        prisma.user.findUnique({ where: { email } }),
+        UserModel.findByEmail(email),
         normalizedWhatsapp
-            ? prisma.user.findFirst({ where: { whatsapp: normalizedWhatsapp } })
+            ? UserModel.findByWhatsapp(normalizedWhatsapp)
             : Promise.resolve(null),
     ]);
 
@@ -87,17 +64,14 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     // Buat user baru (warga baru berstatus perlu verifikasi admin)
-    const user = await prisma.user.create({
-        data: {
-            name: cleanName,
-            email,
-            whatsapp: normalizedWhatsapp,
-            address: cleanAddress,
-            password: hashedPassword,
-            role,
-            isVerified: role === 'ADMIN',
-        },
-        select: userProfileSelect,
+    const user = await UserModel.create({
+        name: cleanName,
+        email,
+        whatsapp: normalizedWhatsapp,
+        address: cleanAddress,
+        password: hashedPassword,
+        role,
+        isVerified: role === 'ADMIN',
     });
 
     try {
@@ -126,7 +100,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     const { password } = req.body;
 
     // Cari user
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findByEmail(email);
     if (!user) {
         res.status(401).json({
             status: 'error',
@@ -197,7 +171,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
     const { password } = req.body;
 
     // Cari user
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findByEmail(email);
     if (!user) {
         res.status(401).json({
             status: 'error',
@@ -252,10 +226,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
 
 // GET /api/auth/me
 export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const user = await prisma.user.findUnique({
-        where: { id: req.user!.id },
-        select: userProfileSelect,
-    });
+    const user = await UserModel.findByIdProfile(req.user!.id);
 
     if (!user) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
@@ -274,7 +245,7 @@ const toNullable = (val: unknown): string | null => {
 // PUT /api/auth/me — Update data profil warga yang sedang login
 export const updateMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const userId = req.user!.id;
-    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    const existing = await UserModel.findById(userId);
     if (!existing) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
         return;
@@ -297,7 +268,7 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
     }
 
     if (nextEmail && nextEmail !== existing.email) {
-        const emailTaken = await prisma.user.findUnique({ where: { email: nextEmail } });
+        const emailTaken = await UserModel.findByEmail(nextEmail);
         if (emailTaken && emailTaken.id !== userId) {
             res.status(409).json({
                 status: 'error',
@@ -309,7 +280,7 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
     }
 
     if (nextWa && nextWa !== existing.whatsapp) {
-        const waTaken = await prisma.user.findFirst({ where: { whatsapp: nextWa } });
+        const waTaken = await UserModel.findByWhatsapp(nextWa);
         if (waTaken && waTaken.id !== userId) {
             res.status(409).json({
                 status: 'error',
@@ -320,9 +291,9 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
         }
     }
 
-    const updated = await prisma.user.update({
-        where: { id: userId },
-        data: {
+    const updated = await UserModel.updateById(
+        userId,
+        {
             ...(body.name !== undefined ? { name: String(body.name).trim() } : {}),
             ...(nextEmail !== undefined ? { email: nextEmail } : {}),
             ...(nextWa !== undefined ? { whatsapp: nextWa } : {}),
@@ -340,8 +311,8 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
             ...(body.vehicles !== undefined ? { vehicles: toNullable(body.vehicles) } : {}),
             ...(body.photoUrl !== undefined ? { photoUrl: toNullable(body.photoUrl) } : {}),
         },
-        select: userProfileSelect,
-    });
+        userProfileSelect
+    );
 
     try {
         io.emit('user:updated', updated);

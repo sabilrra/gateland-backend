@@ -1,6 +1,10 @@
 import { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
-import { prisma } from '../config/database';
+import { UserModel } from '../models/user.model';
+import { BillModel } from '../models/bill.model';
+import { TransactionModel } from '../models/transaction.model';
+import { GateModel } from '../models/gate.model';
+import { AnnouncementModel } from '../models/announcement.model';
 import config from '../config';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
@@ -68,34 +72,9 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
 
         if (req.user?.id) {
             const [user, bills, transactions] = await Promise.all([
-                prisma.user.findUnique({
-                    where: { id: req.user.id },
-                    select: {
-                        name: true,
-                        email: true,
-                        whatsapp: true,
-                        address: true,
-                        isVerified: true,
-                        nik: true,
-                        birthPlaceDate: true,
-                        residencyStatus: true,
-                        familyCount: true,
-                        rwArea: true,
-                        occupancyStatus: true,
-                        ownershipType: true,
-                        powerWater: true,
-                        vehicles: true,
-                    },
-                }),
-                prisma.bill.findMany({
-                    where: { userId: req.user.id },
-                    orderBy: { createdAt: 'desc' },
-                }),
-                prisma.transaction.findMany({
-                    where: { userId: req.user.id },
-                    orderBy: { createdAt: 'desc' },
-                    take: 5,
-                }),
+                UserModel.findByIdProfile(req.user.id),
+                BillModel.findByUserId(req.user.id),
+                TransactionModel.findByUserId(req.user.id, 5),
             ]);
 
             if (user) {
@@ -136,11 +115,8 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
 
         // 2. Ambil data umum klaster (gerbang & pengumuman terbaru)
         const [gates, announcements] = await Promise.all([
-            prisma.gate.findMany(),
-            prisma.announcement.findMany({
-                orderBy: { createdAt: 'desc' },
-                take: 5,
-            }),
+            GateModel.findAll(),
+            AnnouncementModel.findAll(5),
         ]);
 
         const gateContextText = gates.length > 0

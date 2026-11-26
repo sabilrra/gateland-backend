@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
-import { prisma } from '../config/database';
+import { UserModel } from '../models/user.model';
+import { OtpModel } from '../models/otp.model';
 import { normalizeWhatsapp, maskWhatsapp } from '../utils/phone';
 import { strongPassword } from '../validators/schemas';
 
@@ -124,9 +125,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
         // 1. Cari user berdasarkan email atau nomor WhatsApp
         let user = null;
         if (rawInput.includes('@')) {
-            user = await prisma.user.findUnique({
-                where: { email: rawInput.toLowerCase() },
-            });
+            user = await UserModel.findByEmail(rawInput.toLowerCase());
         } else {
             const normalizedWa = normalizeWhatsapp(rawInput);
             if (!normalizedWa) {
@@ -136,9 +135,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
                 });
                 return;
             }
-            user = await prisma.user.findFirst({
-                where: { whatsapp: normalizedWa },
-            });
+            user = await UserModel.findByWhatsapp(normalizedWa);
         }
 
         if (!user) {
@@ -177,18 +174,14 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
         }
 
         // 5. Hapus OTP lama & simpan OTP baru ke database setelah pengiriman sukses
-        await prisma.otpCode.deleteMany({
-            where: { email: user.email, used: false },
-        });
+        await OtpModel.deleteUnusedByEmail(user.email);
 
-        await prisma.otpCode.create({
-            data: {
-                email: user.email,
-                channel: method,
-                target: recipientTarget,
-                code,
-                expiresAt,
-            },
+        await OtpModel.create({
+            email: user.email,
+            channel: method,
+            target: recipientTarget,
+            code,
+            expiresAt,
         });
 
         res.status(200).json({
@@ -246,15 +239,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
         const normalizedEmail = email.trim().toLowerCase();
 
         // 1. Cari OTP yang valid
-        const otpRecord = await prisma.otpCode.findFirst({
-            where: {
-                email: normalizedEmail,
-                code: code.trim(),
-                used: false,
-                expiresAt: { gt: new Date() },
-            },
-            orderBy: { createdAt: 'desc' },
-        });
+        const otpRecord = await OtpModel.findValidOtp(normalizedEmail, code.trim());
 
         if (!otpRecord) {
             res.status(400).json({
@@ -268,16 +253,10 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
         const hashedPassword = await bcrypt.hash(newPassword, 12);
 
         // 3. Update password user
-        await prisma.user.update({
-            where: { email: normalizedEmail },
-            data: { password: hashedPassword },
-        });
+        await UserModel.updateByEmail(normalizedEmail, { password: hashedPassword });
 
         // 4. Tandai OTP sebagai sudah dipakai
-        await prisma.otpCode.update({
-            where: { id: otpRecord.id },
-            data: { used: true },
-        });
+        await OtpModel.markAsUsed(otpRecord.id);
 
         res.status(200).json({
             status: 'success',

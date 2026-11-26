@@ -1,5 +1,7 @@
 import { Response } from 'express';
-import { prisma } from '../config/database';
+import { GateModel } from '../models/gate.model';
+import { UserModel } from '../models/user.model';
+import { AccessLogModel } from '../models/accessLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
 // GET /api/stats — Dashboard statistik
@@ -14,42 +16,16 @@ export const getStats = async (req: AuthenticatedRequest, res: Response): Promis
         totalLogs,
         todayLogs,
         recentLogs,
-    ] = await prisma.$transaction([
-        prisma.gate.count(),
-        prisma.gate.count({ where: { status: 'OPEN' } }),
-        prisma.gate.count({ where: { status: 'CLOSED' } }),
-        prisma.gate.count({ where: { status: 'MAINTENANCE' } }),
-        prisma.user.count({ where: { role: { not: 'ADMIN' } } }),
-        prisma.user.findMany({
-            where: { role: { not: 'ADMIN' } },
-            take: 5,
-            orderBy: { createdAt: 'desc' },
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                whatsapp: true,
-                address: true,
-                isVerified: true,
-                createdAt: true,
-            },
-        }),
-        prisma.accessLog.count(),
-        prisma.accessLog.count({
-            where: {
-                timestamp: {
-                    gte: new Date(new Date().setHours(0, 0, 0, 0)),
-                },
-            },
-        }),
-        prisma.accessLog.findMany({
-            take: 5,
-            orderBy: { timestamp: 'desc' },
-            include: {
-                user: { select: { id: true, name: true } },
-                gate: { select: { id: true, name: true } },
-            },
-        }),
+    ] = await Promise.all([
+        GateModel.countAll(),
+        GateModel.countByStatus('OPEN'),
+        GateModel.countByStatus('CLOSED'),
+        GateModel.countByStatus('MAINTENANCE'),
+        UserModel.countNonAdmin(),
+        UserModel.findRecentNonAdmin(5),
+        AccessLogModel.countAll(),
+        AccessLogModel.countToday(),
+        AccessLogModel.findRecent(5),
     ]);
 
     res.json({

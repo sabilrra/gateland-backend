@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { prisma } from '../config/database';
+import { AccessLogModel } from '../models/accessLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
 // GET /api/access-logs — Semua log
@@ -15,19 +15,7 @@ export const getAccessLogs = async (req: AuthenticatedRequest, res: Response): P
         ...(userId && { userId: parseInt(userId as string) }),
     };
 
-    const [logs, total] = await prisma.$transaction([
-        prisma.accessLog.findMany({
-            where,
-            include: {
-                user: { select: { id: true, name: true, email: true } },
-                gate: { select: { id: true, name: true, location: true } },
-            },
-            orderBy: { timestamp: 'desc' },
-            skip,
-            take: limitNum,
-        }),
-        prisma.accessLog.count({ where }),
-    ]);
+    const [logs, total] = await AccessLogModel.findPaginated(where, skip, limitNum);
 
     res.json({
         status: 'success',
@@ -43,14 +31,6 @@ export const getAccessLogs = async (req: AuthenticatedRequest, res: Response): P
 
 // GET /api/access-logs/my — Log milik user yang login
 export const getMyAccessLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const logs = await prisma.accessLog.findMany({
-        where: { userId: req.user!.id },
-        include: {
-            gate: { select: { id: true, name: true, location: true } },
-        },
-        orderBy: { timestamp: 'desc' },
-        take: 50,
-    });
-
+    const logs = await AccessLogModel.findByUserId(req.user!.id, 50);
     res.json({ status: 'success', data: logs });
 };

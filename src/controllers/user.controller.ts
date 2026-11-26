@@ -1,48 +1,19 @@
 import { Response } from 'express';
-import { prisma } from '../config/database';
+import { UserModel } from '../models/user.model';
+import { BillModel } from '../models/bill.model';
+import { TransactionModel } from '../models/transaction.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
 // GET /api/users — Semua user beserta ringkasan tagihan/pembayaran (Admin)
 export const getUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const users = await prisma.user.findMany({
-        select: {
-            id: true,
-            name: true,
-            email: true,
-            whatsapp: true,
-            address: true,
-            role: true,
-            isVerified: true,
-            nik: true,
-            birthPlaceDate: true,
-            residencyStatus: true,
-            familyCount: true,
-            emergencyContactName: true,
-            emergencyContactPhone: true,
-            rwArea: true,
-            occupancyStatus: true,
-            ownershipType: true,
-            powerWater: true,
-            vehicles: true,
-            photoUrl: true,
-            createdAt: true,
-            _count: { select: { accessLogs: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-    });
+    const users = await UserModel.findAllWithLogCount();
 
     const userIds = users.map((u) => u.id);
     const [bills, transactions] = userIds.length > 0
         ? await Promise.all([
-            prisma.bill.findMany({
-                where: { userId: { in: userIds } },
-                orderBy: { createdAt: 'desc' },
-            }),
-            prisma.transaction.findMany({
-                where: { userId: { in: userIds } },
-                orderBy: { createdAt: 'desc' },
-            }),
+            BillModel.findByUserIds(userIds),
+            TransactionModel.findByUserIds(userIds),
         ])
         : [[], []];
 
@@ -76,36 +47,7 @@ export const getUsers = async (req: AuthenticatedRequest, res: Response): Promis
 export const getUserById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
 
-    const user = await prisma.user.findUnique({
-        where: { id },
-        select: {
-            id: true,
-            name: true,
-            email: true,
-            whatsapp: true,
-            address: true,
-            role: true,
-            isVerified: true,
-            nik: true,
-            birthPlaceDate: true,
-            residencyStatus: true,
-            familyCount: true,
-            emergencyContactName: true,
-            emergencyContactPhone: true,
-            rwArea: true,
-            occupancyStatus: true,
-            ownershipType: true,
-            powerWater: true,
-            vehicles: true,
-            photoUrl: true,
-            createdAt: true,
-            accessLogs: {
-                take: 10,
-                orderBy: { timestamp: 'desc' },
-                include: { gate: { select: { id: true, name: true, location: true } } },
-            },
-        },
-    });
+    const user = await UserModel.findByIdWithLogs(id);
 
     if (!user) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
@@ -113,8 +55,8 @@ export const getUserById = async (req: AuthenticatedRequest, res: Response): Pro
     }
 
     const [bills, transactions] = await Promise.all([
-        prisma.bill.findMany({ where: { userId: id }, orderBy: { createdAt: 'desc' } }),
-        prisma.transaction.findMany({ where: { userId: id }, orderBy: { createdAt: 'desc' } }),
+        BillModel.findByUserId(id),
+        TransactionModel.findByUserId(id),
     ]);
 
     res.json({
@@ -135,7 +77,7 @@ export const verifyUser = async (req: AuthenticatedRequest, res: Response): Prom
         return;
     }
 
-    const existing = await prisma.user.findUnique({ where: { id } });
+    const existing = await UserModel.findById(id);
     if (!existing) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
         return;
@@ -143,10 +85,10 @@ export const verifyUser = async (req: AuthenticatedRequest, res: Response): Prom
 
     const nextVerified = typeof req.body?.isVerified === 'boolean' ? req.body.isVerified : true;
 
-    const user = await prisma.user.update({
-        where: { id },
-        data: { isVerified: nextVerified },
-        select: {
+    const user = await UserModel.updateById(
+        id,
+        { isVerified: nextVerified },
+        {
             id: true,
             name: true,
             email: true,
@@ -154,8 +96,8 @@ export const verifyUser = async (req: AuthenticatedRequest, res: Response): Prom
             address: true,
             role: true,
             isVerified: true,
-        },
-    });
+        }
+    );
 
     try {
         io.emit('user:verified', user);
@@ -175,17 +117,13 @@ export const updateUserRole = async (req: AuthenticatedRequest, res: Response): 
     const id = parseInt(req.params['id'] as string);
     const { role } = req.body;
 
-    const existing = await prisma.user.findUnique({ where: { id } });
+    const existing = await UserModel.findById(id);
     if (!existing) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
         return;
     }
 
-    const user = await prisma.user.update({
-        where: { id },
-        data: { role },
-        select: { id: true, name: true, email: true, role: true },
-    });
+    const user = await UserModel.updateRole(id, role);
 
     res.json({ status: 'success', message: 'Role user berhasil diupdate.', data: user });
 };
@@ -194,12 +132,12 @@ export const updateUserRole = async (req: AuthenticatedRequest, res: Response): 
 export const deleteUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
 
-    const existing = await prisma.user.findUnique({ where: { id } });
+    const existing = await UserModel.findById(id);
     if (!existing) {
         res.status(404).json({ status: 'error', message: 'User tidak ditemukan.' });
         return;
     }
 
-    await prisma.user.delete({ where: { id } });
+    await UserModel.delete(id);
     res.json({ status: 'success', message: 'User berhasil dihapus.' });
 };
