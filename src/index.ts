@@ -1,5 +1,6 @@
 // file utama buat nyalain server express, socket.io, cors, sm gabungin semua rute api
 import express from 'express';
+import path from 'path';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
@@ -52,6 +53,9 @@ app.use(cors({
 // body parser
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+// buka akses folder uploads biar foto profil & bukti bayar bisa dibuka lewat browser
+app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 
 // routing api
 app.use('/', gitaRoutes);                          // Health check

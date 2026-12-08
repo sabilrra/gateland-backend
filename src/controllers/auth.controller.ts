@@ -6,6 +6,7 @@ import { UserModel, userProfileSelect } from '../models/user.model';
 import config from '../config';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { normalizeWhatsapp } from '../utils/phone';
+import { simpanGambarUpload } from '../utils/simpan_upload';
 import { io } from '../index';
 
 // post /api/auth/register
@@ -310,7 +311,9 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
             ...(body.ownershipType !== undefined ? { ownershipType: toNullable(body.ownershipType) } : {}),
             ...(body.powerWater !== undefined ? { powerWater: toNullable(body.powerWater) } : {}),
             ...(body.vehicles !== undefined ? { vehicles: toNullable(body.vehicles) } : {}),
-            ...(body.photoUrl !== undefined ? { photoUrl: toNullable(body.photoUrl) } : {}),
+            ...(body.photoUrl !== undefined
+                ? { photoUrl: simpanGambarUpload(body.photoUrl, 'profiles', `user_${userId}`) }
+                : {}),
         },
         userProfileSelect
     );

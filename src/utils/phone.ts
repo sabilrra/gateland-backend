@@ -1,4 +1,4 @@
-// perkakas kecil buat ngerapiin format nomor wa (jadi 628...) sm nyensor nomor buat tampilan otp
+// buat ngerapiin format nomor wa sm sensor nomor buat tampilan otp
 export function normalizeWhatsapp(raw?: string | null): string | null {
     if (!raw) return null;
     const digits = raw.replace(/\D/g, '');

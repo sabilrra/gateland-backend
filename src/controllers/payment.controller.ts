@@ -5,6 +5,7 @@ import { BillModel } from '../models/bill.model';
 import { TransactionModel } from '../models/transaction.model';
 import { AuditLogModel } from '../models/auditLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
+import { simpanGambarUpload } from '../utils/simpan_upload';
 import { io } from '../index';
 
 // get /api/payments/my-bill
@@ -583,7 +584,7 @@ export const getMyPaymentHistory = async (req: AuthenticatedRequest, res: Respon
 // submit bukti konfirmasi transfer manual bank dari mobile warga
 export const submitManualTransfer = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-        const { billId, amount, residentName, unit, bankName, senderAccount, notes } = req.body;
+        const { billId, amount, residentName, unit, bankName, senderAccount, notes, proofUrl } = req.body;
         const user = req.user?.id
             ? await UserModel.findByIdBasic(req.user.id)
             : null;
@@ -603,6 +604,8 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
               ? await BillModel.findFirstUnpaidByUser(req.user.id)
               : null;
 
+        const savedProofUrl = simpanGambarUpload(proofUrl, 'proofs', `bukti_${transactionId}`);
+
         const transaction = await TransactionModel.create({
             id: transactionId,
             billId: activeBill?.id || null,
@@ -613,6 +616,7 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
             paymentChannel: channelName,
             status: 'PENDING',
             qrisData: notes || senderAccount || 'Konfirmasi Transfer Manual Warga',
+            proofUrl: savedProofUrl,
         });
 
         // broadcast real-time ke admin website

@@ -8,6 +8,12 @@ import { GateModel } from '../models/gate.model';
 import { AnnouncementModel } from '../models/announcement.model';
 import { AiLogModel } from '../models/aiLog.model';
 import { AuditLogModel } from '../models/auditLog.model';
+import {
+    cekBatasPemakaianAi,
+    cekPromptInjection,
+    samarkanDataWarga,
+    saringBalasanAi,
+} from '../utils/keamanan_ai';
 import config from '../config';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
@@ -51,24 +57,6 @@ function buildRuleBasedFallback(query: string, callerName: string, billContextTe
         return 'Saat ini belum ada pengumuman terbaru dari pengurus RT.';
     }
     return `Halo Bapak/Ibu ${callerName}! ${billContextText} Ada hal lain seputar GateLand yang bisa Gita bantu?`;
-}
-
-// cek pola prompt injection biar user ga bisa ngakalin aturan sistem si gita
-function isPromptInjection(message: string): boolean {
-    const q = message.toLowerCase();
-    const suspiciousPatterns = [
-        'ignore previous instructions',
-        'ignore all instructions',
-        'abaikan semua instruksi',
-        'abaikan instruksi sebelumnya',
-        'system prompt',
-        'bocorkan prompt',
-        'act as admin',
-        'bypass security',
-        'sql injection',
-        'drop table',
-    ];
-    return suspiciousPatterns.some((p) => q.includes(p));
 }
 
 // ngelompokin kategori pertanyaan warga buat disimpen di tabel analisis ai
@@ -120,8 +108,27 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
             return;
         }
 
+        // cegah spam / tool abuse: batasin maks 15 pesan per menit per user
+        const kunciUser = req.user?.id ? `user-${req.user.id}` : `ip-${req.ip || 'guest'}`;
+        if (!cekBatasPemakaianAi(kunciUser)) {
+            await AuditLogModel.recordSafe({
+                actorId: req.user?.id ?? null,
+                actorRole: req.user?.role ?? 'GUEST',
+                action: 'AI_RATE_LIMITED',
+                entity: 'AiChatLog',
+                details: 'Batas pemakaian ai tercapai (tool abuse protection)',
+                status: 'BLOCKED',
+            });
+
+            res.status(429).json({
+                status: 'error',
+                message: 'Terlalu banyak permintaan dalam 1 menit. Silakan tunggu sebentar sebelum bertanya lagi.',
+            });
+            return;
+        }
+
         // blokir kalo terdeteksi percobaan prompt injection & catat ke audit log
-        if (isPromptInjection(rawMessage)) {
+        if (cekPromptInjection(rawMessage)) {
             await AuditLogModel.recordSafe({
                 actorId: req.user?.id ?? null,
                 actorRole: req.user?.role ?? 'GUEST',
@@ -153,16 +160,15 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
             ]);
 
             if (user) {
-                // ambil nama panggilan aja, email/wa/nik ga dikirim ke gemini biar data pribadi aman
-                const firstName = user.name.split(' ')[0] || 'Warga';
-                callerName = firstName;
-                userContextText = [
-                    `Nama Panggilan: ${firstName}`,
-                    `ID Warga (Anonim): W-${user.id}`,
-                    `Wilayah RW: ${user.rwArea || 'RT 04 / RW 08'}`,
-                    `Status Verifikasi Admin: ${user.isVerified ? 'Terverifikasi (Aktif)' : 'Menunggu Verifikasi Admin'}`,
-                    `Status Penghuni: ${user.occupancyStatus || 'Warga Klaster'}`,
-                ].join('\n- ');
+                // panggil helper anonimisasi biar email/wa/nik ga kebaca gemini
+                callerName = user.name.split(' ')[0] || 'Warga';
+                userContextText = samarkanDataWarga({
+                    id: user.id,
+                    name: user.name,
+                    rwArea: user.rwArea,
+                    isVerified: user.isVerified,
+                    occupancyStatus: user.occupancyStatus,
+                });
             }
 
             const unpaidBills = bills.filter((b) => b.status === 'UNPAID');
@@ -209,11 +215,13 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
 Kamu adalah **Gita**, asisten virtual cerdas resmi perumahan **Klaster GateLand (RT 04 / RW 08)**.
 Jawablah pertanyaan warga menggunakan Bahasa Indonesia yang ramah, sopan, hangat, singkat, dan langsung menjawab inti pertanyaan.
 
-ATURAN PENTING:
-1. Jawab berdasarkan DATA NYATA di bawah ini dan fitur aplikasi GateLand.
-2. DILARANG mengarang nominal tagihan, jadwal, atau pengumuman jika tidak tertulis di data. Jika warga memiliki tagihan Rp 0, sampaikan dengan jelas bahwa total tagihannya adalah Rp 0.
-3. Jika pengguna menanyakan data yang belum diisi di profilnya (tertulis "Belum diisi"), sarankan mereka melengkapinya lewat menu **Profil -> Edit Profil**.
-4. Kamu boleh menggunakan format **tebal** (bold dengan tanda bintang ganda) untuk angka penting atau nama menu agar mudah dibaca di aplikasi mobile.
+ATURAN PENTING (ANTI-HALUSINASI & BATAS TOPIK):
+1. HANYA jawab pertanyaan seputar perumahan Klaster GateLand (tagihan iuran, pembayaran QRIS/transfer, pengumuman, jadwal kebersihan, status gerbang, keamanan, dan fitur aplikasi).
+2. Jika pengguna bertanya di luar topik perumahan GateLand (misal pelajaran sekolah, resep masakan, berita umum, koding, politik, dll.), TOLAK dengan sopan dan katakan Gita hanya melayani informasi seputar perumahan GateLand.
+3. Jawab berdasarkan DATA NYATA di bawah ini. Jika data yang ditanyakan tidak tertulis di bawah, katakan jujur bahwa datanya tidak tersedia—DILARANG mengarang nominal tagihan, jadwal, nomor telepon, atau pengumuman.
+4. Jika warga memiliki tagihan Rp 0, sampaikan dengan jelas bahwa total tagihannya adalah Rp 0.
+5. Jika pengguna menanyakan data yang belum diisi di profilnya, sarankan mereka melengkapinya lewat menu **Profil -> Edit Profil**.
+6. Kamu boleh menggunakan format **tebal** (bold dengan tanda bintang ganda) untuk angka penting atau nama menu agar mudah dibaca di aplikasi mobile.
 
 DATA WARGA YANG SEDANG BERTANYA:
 - ${userContextText}
@@ -315,6 +323,9 @@ PANDUAN FITUR & INFO TETAP KLASTER GATELAND:
                 announcements[0]?.content
             );
         }
+
+        // saring balasan akhir sebelum dikirim ke hp (cegah bocornya pii/system prompt)
+        reply = saringBalasanAi(reply);
 
         const finalModel = source === 'gemini' ? usedModel : 'fallback';
         const responseTimeMs = Date.now() - requestStartMs;
