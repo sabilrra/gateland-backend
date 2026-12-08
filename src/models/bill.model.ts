@@ -1,3 +1,4 @@
+// query db buat tagihan iuran bulanan warga
 import { prisma } from '../config/database';
 import { BillStatus, Prisma } from '@prisma/client';
 

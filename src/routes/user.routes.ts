@@ -4,7 +4,7 @@ import { authMiddleware, roleGuard } from '../middlewares/auth.middleware';
 
 const router = Router();
 
-// Semua route user hanya untuk Admin
+// semua route user hanya untuk admin
 router.use(authMiddleware, roleGuard('ADMIN'));
 
 router.get('/', getUsers);

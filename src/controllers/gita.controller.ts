@@ -1,3 +1,4 @@
+// narik data warga dr db buat disuapin ke gemini, kalo eror lari ke fallback
 import { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { UserModel } from '../models/user.model';
@@ -5,15 +6,17 @@ import { BillModel } from '../models/bill.model';
 import { TransactionModel } from '../models/transaction.model';
 import { GateModel } from '../models/gate.model';
 import { AnnouncementModel } from '../models/announcement.model';
+import { AiLogModel } from '../models/aiLog.model';
+import { AuditLogModel } from '../models/auditLog.model';
 import config from '../config';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
-// Controller untuk endpoint utama (tes koneksi)
+// controller untuk endpoint utama (tes koneksi)
 export const getHome = (req: Request, res: Response): void => {
     res.send('Backend GateLand berhasil menyala! 🚀');
 };
 
-// Controller untuk endpoint status API
+// controller untuk endpoint status api
 export const getStatus = (req: Request, res: Response): void => {
     res.json({
         status: 'success',
@@ -50,8 +53,51 @@ function buildRuleBasedFallback(query: string, callerName: string, billContextTe
     return `Halo Bapak/Ibu ${callerName}! ${billContextText} Ada hal lain seputar GateLand yang bisa Gita bantu?`;
 }
 
-// POST /api/gita/chat — AI Chatbot Assistant Gita (terintegrasi Gemini API)
+// cek pola prompt injection biar user ga bisa ngakalin aturan sistem si gita
+function isPromptInjection(message: string): boolean {
+    const q = message.toLowerCase();
+    const suspiciousPatterns = [
+        'ignore previous instructions',
+        'ignore all instructions',
+        'abaikan semua instruksi',
+        'abaikan instruksi sebelumnya',
+        'system prompt',
+        'bocorkan prompt',
+        'act as admin',
+        'bypass security',
+        'sql injection',
+        'drop table',
+    ];
+    return suspiciousPatterns.some((p) => q.includes(p));
+}
+
+// ngelompokin kategori pertanyaan warga buat disimpen di tabel analisis ai
+function classifyQueryCategory(query: string): string {
+    const q = query.toLowerCase();
+    if (q.includes('tagihan') || q.includes('iuran') || q.includes('bayar') || q.includes('qris') || q.includes('ipl')) {
+        return 'tagihan';
+    }
+    if (q.includes('pengumuman') || q.includes('kegiatan') || q.includes('kerja bakti') || q.includes('agenda')) {
+        return 'pengumuman';
+    }
+    if (q.includes('gerbang') || q.includes('gate') || q.includes('portal')) {
+        return 'gerbang';
+    }
+    if (q.includes('sampah') || q.includes('kebersihan')) {
+        return 'kebersihan';
+    }
+    if (q.includes('satpam') || q.includes('keamanan') || q.includes('darurat') || q.includes('pos')) {
+        return 'keamanan';
+    }
+    if (q.includes('profil') || q.includes('akun') || q.includes('password') || q.includes('otp')) {
+        return 'profil';
+    }
+    return 'umum';
+}
+
+// post /api/gita/chat — ai chatbot assistant gita (terintegrasi gemini api)
 export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const requestStartMs = Date.now();
     try {
         const rawMessage = String(req.body?.message || '').trim();
         let callerName = String(req.body?.userName || 'Warga').trim() || 'Warga';
@@ -65,7 +111,36 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
             return;
         }
 
-        // 1. Ambil data pribadi user, tagihan, dan transaksi dari MySQL jika user sedang login
+        // batasi panjang pesan biar ga nyepam token ke api
+        if (rawMessage.length > 500) {
+            res.status(400).json({
+                status: 'error',
+                message: 'Pesan maksimal 500 karakter.',
+            });
+            return;
+        }
+
+        // blokir kalo terdeteksi percobaan prompt injection & catat ke audit log
+        if (isPromptInjection(rawMessage)) {
+            await AuditLogModel.recordSafe({
+                actorId: req.user?.id ?? null,
+                actorRole: req.user?.role ?? 'GUEST',
+                action: 'AI_PROMPT_BLOCKED',
+                entity: 'AiChatLog',
+                details: `Percobaan prompt injection diblokir: ${rawMessage.slice(0, 120)}`,
+                status: 'BLOCKED',
+            });
+
+            res.status(400).json({
+                status: 'error',
+                message: 'Permintaan tidak dapat diproses karena melanggar kebijakan keamanan asisten Gita.',
+            });
+            return;
+        }
+
+        const queryCategory = classifyQueryCategory(rawMessage);
+
+        // 1. ambil data pribadi user, tagihan, dan transaksi dari mysql jika user sedang login
         let userContextText = `Nama warga: ${callerName} (sesi tamu / belum mengirim token login).`;
         let billContextText = 'User belum login sehingga rincian tagihan pribadi belum dapat diakses.';
         let transactionContextText = 'Belum ada data transaksi pribadi.';
@@ -78,18 +153,15 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
             ]);
 
             if (user) {
-                callerName = user.name;
+                // ambil nama panggilan aja, email/wa/nik ga dikirim ke gemini biar data pribadi aman
+                const firstName = user.name.split(' ')[0] || 'Warga';
+                callerName = firstName;
                 userContextText = [
-                    `Nama: ${user.name}`,
-                    `Email: ${user.email}`,
-                    `WhatsApp: ${user.whatsapp || 'Belum diisi'}`,
-                    `Blok / Unit Rumah: ${user.address || 'Belum diisi'}`,
-                    `Wilayah RW: ${user.rwArea || 'Belum diisi'}`,
+                    `Nama Panggilan: ${firstName}`,
+                    `ID Warga (Anonim): W-${user.id}`,
+                    `Wilayah RW: ${user.rwArea || 'RT 04 / RW 08'}`,
                     `Status Verifikasi Admin: ${user.isVerified ? 'Terverifikasi (Aktif)' : 'Menunggu Verifikasi Admin'}`,
-                    `Status Kependudukan: ${user.residencyStatus || 'Belum diisi'}`,
-                    `Status Penghuni / Kepemilikan: ${user.occupancyStatus || user.ownershipType || 'Belum diisi'}`,
-                    `Jumlah Anggota Keluarga: ${user.familyCount || 'Belum diisi'}`,
-                    `Kendaraan Terdaftar: ${user.vehicles || 'Belum diisi'}`,
+                    `Status Penghuni: ${user.occupancyStatus || 'Warga Klaster'}`,
                 ].join('\n- ');
             }
 
@@ -113,7 +185,7 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
             }
         }
 
-        // 2. Ambil data umum klaster (gerbang & pengumuman terbaru)
+        // 2. ambil data umum klaster (gerbang & pengumuman terbaru)
         const [gates, announcements] = await Promise.all([
             GateModel.findAll(),
             AnnouncementModel.findAll(5),
@@ -132,7 +204,7 @@ export const chatWithGita = async (req: AuthenticatedRequest, res: Response): Pr
                 .join('\n')
             : 'Belum ada pengumuman terbaru dari pengurus.';
 
-        // 3. Susun System Instruction untuk Gemini AI
+        // 3. susun system instruction untuk gemini ai
         const systemInstruction = `
 Kamu adalah **Gita**, asisten virtual cerdas resmi perumahan **Klaster GateLand (RT 04 / RW 08)**.
 Jawablah pertanyaan warga menggunakan Bahasa Indonesia yang ramah, sopan, hangat, singkat, dan langsung menjawab inti pertanyaan.
@@ -166,7 +238,7 @@ PANDUAN FITUR & INFO TETAP KLASTER GATELAND:
 - Kontak darurat: **Pos Keamanan 24 Jam (+62 811-9283-001)** dan **Sekretariat RT 04 (+62 811-9283-RT04)**.
 `.trim();
 
-        // 4. Siapkan riwayat percakapan (maks 8 pesan terakhir sebelum pesan saat ini)
+        // 4. siapkan riwayat percakapan (maks 8 pesan terakhir sebelum pesan saat ini)
         const historyContents = rawHistory
             .filter((item) => item && typeof item.text === 'string' && item.text.trim().length > 0)
             .slice(-8)
@@ -183,7 +255,7 @@ PANDUAN FITUR & INFO TETAP KLASTER GATELAND:
             },
         ];
 
-        // 5. Panggil Gemini API dengan timeout tegas agar tidak menggantung lama
+        // 5. panggil gemini api dengan timeout tegas agar tidak menggantung lama
         let reply = '';
         let source: 'gemini' | 'fallback' = 'fallback';
         let usedModel = config.geminiModel;
@@ -244,12 +316,31 @@ PANDUAN FITUR & INFO TETAP KLASTER GATELAND:
             );
         }
 
+        const finalModel = source === 'gemini' ? usedModel : 'fallback';
+        const responseTimeMs = Date.now() - requestStartMs;
+
+        // simpen hasil percakapan & kategori analisis ai ke tabel ai_chat_logs
+        try {
+            await AiLogModel.create({
+                userId: req.user?.id ?? null,
+                queryCategory,
+                userMessage: rawMessage,
+                aiReply: reply,
+                source,
+                modelUsed: finalModel,
+                responseTimeMs,
+            });
+        } catch (logErr) {
+            console.warn('[gita] gagal nyimpen log chat ai:', logErr);
+        }
+
         res.json({
             status: 'success',
             data: {
                 reply,
                 source,
-                model: source === 'gemini' ? usedModel : 'fallback',
+                category: queryCategory,
+                model: finalModel,
                 timestamp: new Date().toISOString(),
             },
         });

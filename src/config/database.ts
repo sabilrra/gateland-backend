@@ -1,9 +1,10 @@
+// nyambungin prisma ke mysql di docker pake driver mariadb + pool biar koneksi stabil
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import mariadb from 'mariadb';
 import 'dotenv/config';
 
-// Parse DATABASE_URL: mysql://user:pass@host:port/dbname
+// parse database_url: mysql://user:pass@host:port/dbname
 const url = new URL(process.env.DATABASE_URL!);
 
 const pool = mariadb.createPool({

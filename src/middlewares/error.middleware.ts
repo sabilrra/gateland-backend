@@ -1,6 +1,7 @@
+// penangkap eror dadakan biar server ga langsung crash + balesan 404 kalo url salah ketik
 import { Request, Response, NextFunction } from 'express';
 
-// Middleware penanganan error global
+// middleware penanganan error global
 export const errorHandler = (
     err: Error,
     req: Request,
@@ -14,7 +15,7 @@ export const errorHandler = (
     });
 };
 
-// Middleware untuk menangani route yang tidak ditemukan
+// middleware untuk menangani route yang tidak ditemukan
 export const notFoundHandler = (req: Request, res: Response): void => {
     res.status(404).json({
         status: 'error',

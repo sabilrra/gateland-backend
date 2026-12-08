@@ -1,10 +1,11 @@
+// ngitung angka ringkasan buat dashboard admin (total gerbang, warga, log akses)
 import { Response } from 'express';
 import { GateModel } from '../models/gate.model';
 import { UserModel } from '../models/user.model';
 import { AccessLogModel } from '../models/accessLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
-// GET /api/stats — Dashboard statistik
+// get /api/stats — dashboard statistik
 export const getStats = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const [
         totalGates,

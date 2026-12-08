@@ -1,3 +1,4 @@
+// kirim & cek kode otp lupa password lewat email (nodemailer) atau wa (fonnte)
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
@@ -6,7 +7,7 @@ import { OtpModel } from '../models/otp.model';
 import { normalizeWhatsapp, maskWhatsapp } from '../utils/phone';
 import { strongPassword } from '../validators/schemas';
 
-// Konfigurasi transporter Nodemailer
+// konfigurasi transporter nodemailer
 const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
@@ -15,12 +16,12 @@ const transporter = nodemailer.createTransport({
     },
 });
 
-// Helper generate 6-digit OTP
+// helper generate 6-digit otp
 function generateOtp(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-// Helper mask email
+// helper mask email
 function maskEmail(email: string): string {
     const parts = email.split('@');
     const local = parts[0] ?? '';
@@ -30,7 +31,7 @@ function maskEmail(email: string): string {
     return `${local[0]}${'*'.repeat(local.length - 2)}${local[local.length - 1]}@${domain}`;
 }
 
-// Helper kirim OTP ke email via Nodemailer
+// helper kirim otp ke email via nodemailer
 async function sendEmailOtp(toEmail: string, code: string): Promise<void> {
     await transporter.sendMail({
         from: `"GateLand App" <${process.env.EMAIL_USER}>`,
@@ -60,7 +61,7 @@ async function sendEmailOtp(toEmail: string, code: string): Promise<void> {
     });
 }
 
-// Helper kirim OTP ke WhatsApp via Fonnte
+// helper kirim otp ke whatsapp via fonnte
 async function sendWhatsappOtp(targetWa: string, userName: string, code: string): Promise<void> {
     const fonnteToken = process.env.FONNTE_TOKEN;
     if (!fonnteToken || fonnteToken === 'ISI_TOKEN_FONNTE_KAMU') {
@@ -99,7 +100,7 @@ async function sendWhatsappOtp(targetWa: string, userName: string, code: string)
     }
 }
 
-// POST /api/otp/send
+// post /api/otp/send
 export async function sendOtp(req: Request, res: Response): Promise<void> {
     try {
         const { method: rawMethod, email, whatsapp, target } = req.body as {
@@ -122,7 +123,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
             return;
         }
 
-        // 1. Cari user berdasarkan email atau nomor WhatsApp
+        // 1. cari user berdasarkan email atau nomor whatsapp
         let user = null;
         if (rawInput.includes('@')) {
             user = await UserModel.findByEmail(rawInput.toLowerCase());
@@ -146,7 +147,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
             return;
         }
 
-        // 2. Validasi target pengiriman sesuai method
+        // 2. validasi target pengiriman sesuai method
         let recipientTarget = user.email;
         let maskedTarget = maskEmail(user.email);
 
@@ -162,18 +163,18 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
             maskedTarget = maskWhatsapp(user.whatsapp);
         }
 
-        // 3. Generate OTP baru
+        // 3. generate otp baru
         const code = generateOtp();
         const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 menit
 
-        // 4. Kirim OTP sesuai channel
+        // 4. kirim otp sesuai channel
         if (method === 'whatsapp') {
             await sendWhatsappOtp(recipientTarget, user.name, code);
         } else {
             await sendEmailOtp(user.email, code);
         }
 
-        // 5. Hapus OTP lama & simpan OTP baru ke database setelah pengiriman sukses
+        // 5. hapus otp lama & simpan otp baru ke database setelah pengiriman sukses
         await OtpModel.deleteUnusedByEmail(user.email);
 
         await OtpModel.create({
@@ -206,7 +207,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
     }
 }
 
-// POST /api/otp/verify
+// post /api/otp/verify
 export async function verifyOtp(req: Request, res: Response): Promise<void> {
     try {
         const { email, code, newPassword } = req.body as {
@@ -238,7 +239,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        // 1. Cari OTP yang valid
+        // 1. cari otp yang valid
         const otpRecord = await OtpModel.findValidOtp(normalizedEmail, code.trim());
 
         if (!otpRecord) {
@@ -249,13 +250,13 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
             return;
         }
 
-        // 2. Hash password baru (cost 12 konsisten dengan auth.controller)
+        // 2. hash password baru (cost 12 konsisten dengan auth.controller)
         const hashedPassword = await bcrypt.hash(newPassword, 12);
 
-        // 3. Update password user
+        // 3. update password user
         await UserModel.updateByEmail(normalizedEmail, { password: hashedPassword });
 
-        // 4. Tandai OTP sebagai sudah dipakai
+        // 4. tandai otp sebagai sudah dipakai
         await OtpModel.markAsUsed(otpRecord.id);
 
         res.status(200).json({

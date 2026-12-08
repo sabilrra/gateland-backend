@@ -1,8 +1,9 @@
+// buat liat riwayat keluar masuk gate (bisa buat admin maupun riwayat pribadi warga)
 import { Response } from 'express';
 import { AccessLogModel } from '../models/accessLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
-// GET /api/access-logs — Semua log
+// get /api/access-logs — semua log
 export const getAccessLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const { page = '1', limit = '20', gateId, userId } = req.query;
 
@@ -29,7 +30,7 @@ export const getAccessLogs = async (req: AuthenticatedRequest, res: Response): P
     });
 };
 
-// GET /api/access-logs/my — Log milik user yang login
+// get /api/access-logs/my — log milik user yang login
 export const getMyAccessLogs = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const logs = await AccessLogModel.findByUserId(req.user!.id, 50);
     res.json({ status: 'success', data: logs });

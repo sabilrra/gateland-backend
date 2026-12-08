@@ -1,3 +1,4 @@
+// urusan login/register mobile & admin (pake jwt), sama ambil & edit profil warga
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -7,7 +8,7 @@ import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { normalizeWhatsapp } from '../utils/phone';
 import { io } from '../index';
 
-// POST /api/auth/register
+// post /api/auth/register
 export const register = async (req: Request, res: Response): Promise<void> => {
     const { name, whatsapp, address, password, role } = req.body;
     const email = String(req.body.email).trim().toLowerCase();
@@ -29,7 +30,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    // Cek email dan nomor WhatsApp unik dengan error spesifik per field
+    // cek email dan nomor whatsapp dengan error spesifik per field
     const [existingEmail, existingWhatsapp] = await Promise.all([
         UserModel.findByEmail(email),
         normalizedWhatsapp
@@ -60,10 +61,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    // Hash password
+    // acak password
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Buat user baru (warga baru berstatus perlu verifikasi admin)
+    // buat user baru (warga baru berstatus perlu verifikasi admin)
     const user = await UserModel.create({
         name: cleanName,
         email,
@@ -77,10 +78,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     try {
         io.emit('user:registered', user);
     } catch {
-        // Abaikan error socket saat inisialisasi
+        // abaikan error socket saat inisialisasi
     }
 
-    // Generate token
+    // bikin token
     const token = jwt.sign(
         { id: user.id, email: user.email, role: user.role },
         config.jwtSecret,
@@ -94,12 +95,12 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     });
 };
 
-// POST /api/auth/login — Login untuk mobile app (hanya USER dan GUARD)
+// post /api/auth/login — login untuk mobile app (hanya user dan guard)
 export const login = async (req: Request, res: Response): Promise<void> => {
     const email = String(req.body.email).trim().toLowerCase();
     const { password } = req.body;
 
-    // Cari user
+    // cari user
     const user = await UserModel.findByEmail(email);
     if (!user) {
         res.status(401).json({
@@ -109,7 +110,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    // Cek role: endpoint ini hanya untuk USER dan GUARD (mobile app)
+    // cek role: endpoint ini hanya untuk user dan guard (mobile app)
     if (user.role === 'ADMIN') {
         res.status(403).json({
             status: 'error',
@@ -118,7 +119,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    // Verifikasi password
+    // verif password
     const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) {
         res.status(401).json({
@@ -128,7 +129,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    // Generate token
+    // generate token
     const token = jwt.sign(
         { id: user.id, email: user.email, role: user.role },
         config.jwtSecret,
@@ -165,12 +166,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     });
 };
 
-// POST /api/auth/admin/login — Login khusus untuk website admin (hanya ADMIN)
+// post /api/auth/admin/login — login khusus untuk website admin (hanya admin)
 export const adminLogin = async (req: Request, res: Response): Promise<void> => {
     const email = String(req.body.email).trim().toLowerCase();
     const { password } = req.body;
 
-    // Cari user
+    // cari user
     const user = await UserModel.findByEmail(email);
     if (!user) {
         res.status(401).json({
@@ -180,7 +181,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
         return;
     }
 
-    // Cek role & email: website admin hanya boleh diakses oleh admin@gmail.com dengan role ADMIN
+    // cek role & email: website admin hanya boleh diakses oleh admin@gmail.com dengan role admin
     if (user.role !== 'ADMIN' || user.email !== 'admin@gmail.com') {
         res.status(403).json({
             status: 'error',
@@ -189,7 +190,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
         return;
     }
 
-    // Verifikasi password
+    // verifikasi password
     const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) {
         res.status(401).json({
@@ -199,7 +200,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
         return;
     }
 
-    // Generate token
+    // generate token
     const token = jwt.sign(
         { id: user.id, email: user.email, role: user.role },
         config.jwtSecret,
@@ -224,7 +225,7 @@ export const adminLogin = async (req: Request, res: Response): Promise<void> => 
     });
 };
 
-// GET /api/auth/me
+// get /api/auth/me
 export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = await UserModel.findByIdProfile(req.user!.id);
 
@@ -242,7 +243,7 @@ const toNullable = (val: unknown): string | null => {
     return trimmed.length > 0 ? trimmed : null;
 };
 
-// PUT /api/auth/me — Update data profil warga yang sedang login
+// put /api/auth/me — update data profil warga yang sedang login
 export const updateMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const userId = req.user!.id;
     const existing = await UserModel.findById(userId);
@@ -317,7 +318,7 @@ export const updateMe = async (req: AuthenticatedRequest, res: Response): Promis
     try {
         io.emit('user:updated', updated);
     } catch {
-        // Abaikan error socket
+        // abaikan error socket
     }
 
     res.json({

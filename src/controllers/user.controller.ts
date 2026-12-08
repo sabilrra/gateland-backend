@@ -1,11 +1,13 @@
+// khusus admin buat ngecek daftar warga, acc akun baru, ganti role, sm hapus user
 import { Response } from 'express';
 import { UserModel } from '../models/user.model';
 import { BillModel } from '../models/bill.model';
 import { TransactionModel } from '../models/transaction.model';
+import { AuditLogModel } from '../models/auditLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
-// GET /api/users — Semua user beserta ringkasan tagihan/pembayaran (Admin)
+// get /api/users — semua user beserta ringkasan tagihan/pembayaran (admin)
 export const getUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const users = await UserModel.findAllWithLogCount();
 
@@ -43,7 +45,7 @@ export const getUsers = async (req: AuthenticatedRequest, res: Response): Promis
     res.json({ status: 'success', data: enrichedUsers });
 };
 
-// GET /api/users/:id — Detail user (Admin)
+// get /api/users/:id — detail user (admin)
 export const getUserById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
 
@@ -69,7 +71,7 @@ export const getUserById = async (req: AuthenticatedRequest, res: Response): Pro
     });
 };
 
-// PUT /api/users/:id/verify — Verifikasi akun warga (Admin)
+// put /api/users/:id/verify — verifikasi akun warga (admin)
 export const verifyUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
     if (Number.isNaN(id)) {
@@ -102,8 +104,17 @@ export const verifyUser = async (req: AuthenticatedRequest, res: Response): Prom
     try {
         io.emit('user:verified', user);
     } catch {
-        // Abaikan error socket
+        // abaikan error socket
     }
+
+    await AuditLogModel.recordSafe({
+        actorId: req.user?.id ?? null,
+        actorRole: req.user?.role ?? 'ADMIN',
+        action: 'VERIFY_USER',
+        entity: 'User',
+        entityId: String(id),
+        details: `Status verifikasi ${user.name} diubah ke ${nextVerified}`,
+    });
 
     res.json({
         status: 'success',
@@ -112,7 +123,7 @@ export const verifyUser = async (req: AuthenticatedRequest, res: Response): Prom
     });
 };
 
-// PUT /api/users/:id — Update role user (Admin)
+// put /api/users/:id — update role user (admin)
 export const updateUserRole = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
     const { role } = req.body;
@@ -128,7 +139,7 @@ export const updateUserRole = async (req: AuthenticatedRequest, res: Response): 
     res.json({ status: 'success', message: 'Role user berhasil diupdate.', data: user });
 };
 
-// DELETE /api/users/:id — Hapus user (Admin)
+// delete /api/users/:id — hapus user (admin)
 export const deleteUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
 

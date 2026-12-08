@@ -1,3 +1,4 @@
+// query db akun warga/admin/satpam (password sengaja ga ikut diambil pas cek profil)
 import { prisma } from '../config/database';
 import { Prisma, Role } from '@prisma/client';
 

@@ -1,15 +1,16 @@
+// ngatur buka-tutup gerbang + lempar notif realtime ke socket
 import { Response } from 'express';
 import { GateModel } from '../models/gate.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
-// GET /api/gates — Semua gate
+// get /api/gates — semua gate
 export const getGates = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const gates = await GateModel.findAll();
     res.json({ status: 'success', data: gates });
 };
 
-// GET /api/gates/:id — Detail satu gate
+// get /api/gates/:id — detail satu gate
 export const getGateById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
     const gate = await GateModel.findByIdWithLogs(id);
@@ -22,14 +23,14 @@ export const getGateById = async (req: AuthenticatedRequest, res: Response): Pro
     res.json({ status: 'success', data: gate });
 };
 
-// POST /api/gates — Buat gate baru (Admin)
+// post /api/gates — buat gate baru (admin)
 export const createGate = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const { name, location, status } = req.body;
     const gate = await GateModel.create({ name, location, status });
     res.status(201).json({ status: 'success', message: 'Gate berhasil dibuat.', data: gate });
 };
 
-// PUT /api/gates/:id — Update gate (Admin)
+// put /api/gates/:id — update gate (admin)
 export const updateGate = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
     const { name, location, status } = req.body;
@@ -49,7 +50,7 @@ export const updateGate = async (req: AuthenticatedRequest, res: Response): Prom
     res.json({ status: 'success', message: 'Gate berhasil diupdate.', data: gate });
 };
 
-// DELETE /api/gates/:id — Hapus gate (Admin)
+// delete /api/gates/:id — hapus gate (admin)
 export const deleteGate = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const id = parseInt(req.params['id'] as string);
 
@@ -63,7 +64,7 @@ export const deleteGate = async (req: AuthenticatedRequest, res: Response): Prom
     res.json({ status: 'success', message: 'Gate berhasil dihapus.' });
 };
 
-// POST /api/gates/:id/action — Buka/tutup gerbang (Admin/Guard)
+// post /api/gates/:id/action — buka/tutup gerbang (admin/guard)
 export const gateAction = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const gateId = parseInt(req.params['id'] as string);
     const { action } = req.body;

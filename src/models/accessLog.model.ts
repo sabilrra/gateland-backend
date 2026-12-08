@@ -1,3 +1,4 @@
+// query db histori keluar masuk gerbang perumahan
 import { prisma } from '../config/database';
 
 export const AccessLogModel = {

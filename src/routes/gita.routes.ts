@@ -1,16 +1,17 @@
+// jalur endpoint buat ngecek server nyala apa ngga sama endpoint chat ke gita
 import { Router } from 'express';
 import { getHome, getStatus, chatWithGita } from '../controllers/gita.controller';
 import { optionalAuthMiddleware } from '../middlewares/auth.middleware';
 
 const router = Router();
 
-// Endpoint utama (tes koneksi)
+// endpoint utama (tes koneksi)
 router.get('/', getHome);
 
-// Endpoint khusus untuk tes dari aplikasi mobile/Gita
+// endpoint khusus untuk tes dari aplikasi mobile/gita
 router.get('/api/status', getStatus);
 
-// Endpoint percakapan cerdas Gita AI Assistant
+// endpoint percakapan cerdas gita ai assistant
 router.post('/api/gita/chat', optionalAuthMiddleware, chatWithGita);
 
 export default router;

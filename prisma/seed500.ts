@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import process from 'node:process';
 import { prisma } from '../src/config/database';
 
 // Daftar nama warga perumahan realistis Indonesia

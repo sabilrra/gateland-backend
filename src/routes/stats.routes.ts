@@ -4,7 +4,7 @@ import { authMiddleware, roleGuard } from '../middlewares/auth.middleware';
 
 const router = Router();
 
-// GET /api/stats — Hanya Admin
+// get /api/stats — hanya admin
 router.get('/', authMiddleware, roleGuard('ADMIN'), getStats);
 
 export default router;

@@ -57,6 +57,7 @@ model AccessLog {
 
   @@index([gateId], map: "access_logs_gate_id_fkey")
   @@index([userId], map: "access_logs_user_id_fkey")
+  @@index([timestamp])
   @@map("access_logs")
 }
 
@@ -74,6 +75,7 @@ model Announcement {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  @@index([createdAt])
   @@map("announcements")
 }
 
@@ -91,6 +93,8 @@ model Bill {
   updatedAt    DateTime      @updatedAt @map("updated_at")
   transactions Transaction[]
 
+  @@index([userId, status])
+  @@index([createdAt])
   @@map("bills")
 }
 
@@ -104,6 +108,7 @@ model OtpCode {
   used      Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at")
 
+  @@index([email, used])
   @@map("otp_codes")
 }
 
@@ -124,7 +129,41 @@ model Transaction {
   bill           Bill?             @relation(fields: [billId], references: [id])
 
   @@index([billId], map: "transactions_bill_id_fkey")
+  @@index([userId, status])
+  @@index([createdAt])
   @@map("transactions")
+}
+
+model AiChatLog {
+  id             Int      @id @default(autoincrement())
+  userId         Int?     @map("user_id")
+  queryCategory  String   @map("query_category")
+  userMessage    String   @db.Text @map("user_message")
+  aiReply        String   @db.Text @map("ai_reply")
+  source         String
+  modelUsed      String   @map("model_used")
+  responseTimeMs Int      @default(0) @map("response_time_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([queryCategory])
+  @@map("ai_chat_logs")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int?     @map("actor_id")
+  actorRole String   @default("SYSTEM") @map("actor_role")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  details   String?  @db.Text
+  status    String   @default("SUCCESS")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([actorId, createdAt])
+  @@index([entity, action])
+  @@map("audit_logs")
 }
 
 enum BillStatus {

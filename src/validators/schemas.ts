@@ -1,6 +1,7 @@
+// aturan format input (wajib @gmail.com, password kuat, dll) biar data yg masuk ke db rapi
 import { z } from 'zod';
 
-// Validasi email harus menggunakan @gmail.com (case-insensitive)
+// validasi email harus menggunakan @gmail.com (case-insensitive)
 export const gmailEmail = z
     .string()
     .trim()
@@ -10,11 +11,11 @@ export const gmailEmail = z
         message: 'Email harus menggunakan @gmail.com',
     });
 
-// Validasi kata sandi kuat:
-// - Minimal 8 karakter
-// - Kombinasi huruf kapital (A-Z)
-// - Kombinasi angka (0-9)
-// - Kombinasi simbol/ikon seperti tanda seru (!) atau strip (-)
+// validasi kata sandi kuat:
+// - minimal 8 karakter
+// - kombinasi huruf kapital (a-z)
+// - kombinasi angka (0-9)
+// - kombinasi simbol/ikon seperti tanda seru (!) atau strip (-)
 export const strongPassword = z
     .string()
     .min(8, 'Kata sandi minimal 8 karakter')
@@ -31,7 +32,7 @@ export const strongPassword = z
         message: 'Kata sandi harus mengandung ikon/simbol seperti tanda seru (!) atau strip (-)',
     });
 
-// Validasi nomor WhatsApp
+// validasi nomor whatsapp
 const whatsappField = z
     .string()
     .trim()
@@ -45,7 +46,7 @@ const whatsappField = z
         message: 'Nomor WhatsApp maksimal 15 digit angka',
     });
 
-// Schema untuk Register (mobile — wajib @gmail.com)
+// schema untuk register (mobile — wajib @gmail.com)
 export const registerSchema = z.object({
     name: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter'),
     email: gmailEmail,
@@ -55,13 +56,13 @@ export const registerSchema = z.object({
     role: z.enum(['ADMIN', 'USER', 'GUARD']).optional().default('USER'),
 });
 
-// Schema untuk Login (dipakai di kedua endpoint: mobile & admin, wajib @gmail.com)
+// schema untuk login (dipakai di kedua endpoint: mobile & admin, wajib @gmail.com)
 export const loginSchema = z.object({
     email: gmailEmail,
     password: z.string().min(1, 'Password wajib diisi'),
 });
 
-// Schema untuk Gate
+// schema untuk gate
 export const createGateSchema = z.object({
     name: z.string().min(1, 'Nama gate wajib diisi'),
     location: z.string().min(1, 'Lokasi gate wajib diisi'),
@@ -74,12 +75,12 @@ export const updateGateSchema = z.object({
     status: z.enum(['OPEN', 'CLOSED', 'MAINTENANCE']).optional(),
 });
 
-// Schema untuk aksi gerbang
+// schema untuk aksi gerbang
 export const gateActionSchema = z.object({
     action: z.enum(['OPEN', 'CLOSE', 'DENIED']),
 });
 
-// Schema untuk Update Profil Warga (PUT /api/auth/me)
+// schema untuk update profil warga (put /api/auth/me)
 const optionalTrimmedString = z
     .string()
     .trim()

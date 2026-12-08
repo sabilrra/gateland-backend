@@ -6,19 +6,19 @@ import { registerSchema, loginSchema, updateProfileSchema } from '../validators/
 
 const router = Router();
 
-// POST /api/auth/register
+// post /api/auth/register
 router.post('/register', validate(registerSchema), register);
 
-// POST /api/auth/login — Login untuk mobile app (USER & GUARD saja)
+// post /api/auth/login — login untuk mobile app (user & guard saja)
 router.post('/login', validate(loginSchema), login);
 
-// POST /api/auth/admin/login — Login khusus website admin (ADMIN saja)
+// post /api/auth/admin/login — login khusus website admin (admin saja)
 router.post('/admin/login', validate(loginSchema), adminLogin);
 
-// GET /api/auth/me — Perlu login
+// get /api/auth/me — perlu login
 router.get('/me', authMiddleware, getMe);
 
-// PUT /api/auth/me — Update profil warga yang sedang login
+// put /api/auth/me — update profil warga yang sedang login
 router.put('/me', authMiddleware, validate(updateProfileSchema), updateMe);
 
 export default router;

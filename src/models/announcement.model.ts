@@ -1,3 +1,4 @@
+// urusan query db buat tabel pengumuman warga
 import { prisma } from '../config/database';
 
 export const AnnouncementModel = {

@@ -3,10 +3,10 @@ import { sendOtp, verifyOtp } from '../controllers/otp.controller';
 
 const router = Router();
 
-// POST /api/otp/send    — Kirim kode OTP ke email terdaftar
+// post /api/otp/send    — kirim kode otp ke email terdaftar
 router.post('/send', sendOtp);
 
-// POST /api/otp/verify  — Verifikasi OTP dan reset kata sandi
+// post /api/otp/verify  — verifikasi otp dan reset kata sandi
 router.post('/verify', verifyOtp);
 
 export default router;

@@ -1,3 +1,4 @@
+// query db nyatet transaksi bayar iuran (qris atau transfer manual)
 import { prisma } from '../config/database';
 import { Prisma, TransactionStatus } from '@prisma/client';
 

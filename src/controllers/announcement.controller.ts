@@ -1,10 +1,12 @@
+// crud pengumuman warga, sekalian broadcast ke mobile pas ada pengumuman baru
 import { Request, Response } from 'express';
 import { AnnouncementModel } from '../models/announcement.model';
 import { UserModel } from '../models/user.model';
+import { AuditLogModel } from '../models/auditLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
-// GET /api/announcements — Ambil semua riwayat pengumuman
+// get /api/announcements — ambil semua riwayat pengumuman
 export const getAnnouncements = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const announcements = await AnnouncementModel.findAll();
@@ -21,7 +23,7 @@ export const getAnnouncements = async (req: AuthenticatedRequest, res: Response)
     }
 };
 
-// POST /api/announcements — Buat pengumuman baru
+// post /api/announcements — buat pengumuman baru
 export const createAnnouncement = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const { judul, title, kategori, category, urgensi, urgency, isi, content, lokasi, location, tanggal, eventDate, jam, eventTime, target_warga, targetWarga, authorName } = req.body;
@@ -43,7 +45,7 @@ export const createAnnouncement = async (req: AuthenticatedRequest, res: Respons
             return;
         }
 
-        // Tentukan nama author
+        // tentukan nama author
         let resolvedAuthor = authorName || 'Admin';
         if (req.user?.id) {
             const user = await UserModel.findByIdBasic(req.user.id);
@@ -64,12 +66,21 @@ export const createAnnouncement = async (req: AuthenticatedRequest, res: Respons
             authorName: resolvedAuthor,
         });
 
-        // Broadcast real-time jika ada client socket terhubung
+        // broadcast real-time utk menghubungkan pengumuman ke semua user
         try {
             io.emit('announcement:created', newAnnouncement);
         } catch {
-            // Abaikan jika socket error
+            // abaikan jika socket error
         }
+
+        await AuditLogModel.recordSafe({
+            actorId: req.user?.id ?? null,
+            actorRole: req.user?.role ?? 'ADMIN',
+            action: 'CREATE_ANNOUNCEMENT',
+            entity: 'Announcement',
+            entityId: String(newAnnouncement.id),
+            details: `Buat pengumuman: ${newAnnouncement.title}`,
+        });
 
         res.status(201).json({
             status: 'success',
@@ -84,7 +95,7 @@ export const createAnnouncement = async (req: AuthenticatedRequest, res: Respons
     }
 };
 
-// DELETE /api/announcements/:id — Hapus pengumuman
+// delete /api/announcements/:id — hapus pengumuman
 export const deleteAnnouncement = async (req: Request, res: Response): Promise<void> => {
     try {
         const id = parseInt(req.params['id'] as string, 10);
@@ -107,7 +118,7 @@ export const deleteAnnouncement = async (req: Request, res: Response): Promise<v
     }
 };
 
-// PUT /api/announcements/:id — Edit pengumuman
+// put /api/announcements/:id — edit pengumuman
 export const updateAnnouncement = async (req: Request, res: Response): Promise<void> => {
     try {
         const id = parseInt(req.params['id'] as string, 10);

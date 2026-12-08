@@ -1,3 +1,4 @@
+// ngumpulin settingan dr .env (port, kunci jwt, api key gemini) biar file lain tinggal import aja
 import dotenv from 'dotenv';
 
 dotenv.config();

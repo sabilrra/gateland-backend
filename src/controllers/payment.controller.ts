@@ -1,12 +1,14 @@
+// ngurus tagihan warga, bikin qris, transfer manual, sampe acc pembayaran dr admin
 import { Request, Response } from 'express';
 import { UserModel } from '../models/user.model';
 import { BillModel } from '../models/bill.model';
 import { TransactionModel } from '../models/transaction.model';
+import { AuditLogModel } from '../models/auditLog.model';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { io } from '../index';
 
-// GET /api/payments/my-bill
-// Mengambil tagihan aktif milik user yang login (user baru default Rp 0 / NONE)
+// get /api/payments/my-bill
+// mengambil tagihan aktif milik user yang login (user baru default rp 0 / none)
 export const getMyBill = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const userId = req.user?.id;
@@ -36,7 +38,7 @@ export const getMyBill = async (req: AuthenticatedRequest, res: Response): Promi
         const residentName = user?.name || req.user?.name || 'Warga';
         const residentUnit = user?.address || '-';
 
-        // Query tagihan strictly berdasarkan userId (tanpa auto-create Rp 175.000)
+        // query tagihan strictly berdasarkan userid (tanpa auto-create rp 175.000)
         const userBills = await BillModel.findByUserIdWithLatestTx(userId);
 
         const unpaidBills = userBills.filter((b) => b.status === 'UNPAID');
@@ -74,7 +76,7 @@ export const getMyBill = async (req: AuthenticatedRequest, res: Response): Promi
             return;
         }
 
-        // User baru atau belum memiliki tagihan dari admin -> total tagihan Rp 0
+        // user baru atau belum memiliki tagihan dari admin -> total tagihan rp 0
         res.json({
             status: 'success',
             data: {
@@ -99,8 +101,8 @@ export const getMyBill = async (req: AuthenticatedRequest, res: Response): Promi
     }
 };
 
-// POST /api/payments/create-qris
-// Membuat transaksi QRIS baru (Sandbox/Demo Engine)
+// post /api/payments/create-qris
+// membuat transaksi qris baru (sandbox/demo engine)
 export const createQrisTransaction = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const { billId, amount, residentName, unit } = req.body;
@@ -113,10 +115,10 @@ export const createQrisTransaction = async (req: AuthenticatedRequest, res: Resp
         const name = residentName || user?.name || req.user?.name || 'Warga';
         const targetUnit = unit || user?.address || '-';
 
-        // Buat ID transaksi unik ala QRIS Sandbox Midtrans/Xendit
+        // buat id transaksi unik ala qris sandbox midtrans/xendit
         const transactionId = `TRX-QRIS-${Date.now()}`;
         
-        // Dummy data QRIS standar (EMVCo payload simulation)
+        // dummy data qris standar (emvco payload simulation)
         const qrisData = `00020101021226600016ID.GATELAND.WWW01189360091100202608050215GATELANDPAY010303UME51440014ID.LINKAJA.WWW0215202608101750005204581253033605406${targetAmount}5802ID5913GATELAND RT046007BANDUNG62170713${transactionId}6304`;
 
         const transaction = await TransactionModel.create({
@@ -131,7 +133,7 @@ export const createQrisTransaction = async (req: AuthenticatedRequest, res: Resp
             qrisData,
         });
 
-        // Beritahu admin lewat Socket.IO bahwa ada transaksi QRIS sedang dibuka
+        // beritahu admin lewat socket.io bahwa ada transaksi qris sedang dibuka
         io.emit('payment:created', {
             id: transaction.id,
             residentName: transaction.residentName,
@@ -163,8 +165,8 @@ export const createQrisTransaction = async (req: AuthenticatedRequest, res: Resp
     }
 };
 
-// POST /api/payments/simulate-pay
-// Simulasi Pembayaran QRIS Berhasil (Demo Simulator Sandbox)
+// post /api/payments/simulate-pay
+// simulasi pembayaran qris berhasil (demo simulator sandbox)
 export const simulatePayQris = async (req: Request, res: Response): Promise<void> => {
     try {
         const { transactionId } = req.body;
@@ -174,12 +176,12 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
         if (transactionId) {
             transaction = await TransactionModel.findByIdWithBill(transactionId);
         } else {
-            // Ambil transaksi PENDING QRIS terbaru jika id tidak dikirim
+            // ambil transaksi pending qris terbaru jika id tidak dikirim
             transaction = await TransactionModel.findLatestPendingQris();
         }
 
         if (!transaction) {
-            // Jika tidak ada transaksi pending, langsung buat transaksi simulasi lunas
+            // jika tidak ada transaksi pending, langsung buat transaksi simulasi lunas
             const newTrxId = `TRX-QRIS-${Date.now()}`;
             transaction = await TransactionModel.create(
                 {
@@ -194,7 +196,7 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
                 true
             );
         } else {
-            // Update status transaksi menjadi SETTLEMENT (PAID)
+            // update status transaksi menjadi settlement (paid)
             transaction = await TransactionModel.updateStatus(
                 transaction.id,
                 'SETTLEMENT',
@@ -202,11 +204,11 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
                 true
             );
 
-            // Update tagihan terkait menjadi PAID
+            // update tagihan terkait menjadi paid
             if (transaction.billId) {
                 await BillModel.updateStatus(transaction.billId, 'PAID');
             } else if (transaction.userId) {
-                // Cari bill milik user ini yang masih UNPAID
+                // cari bill milik user ini yang masih unpaid
                 const bill = await BillModel.findFirstUnpaidByUser(transaction.userId);
                 if (bill) {
                     await BillModel.updateStatus(bill.id, 'PAID');
@@ -226,7 +228,7 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
             paidAt: transaction.paidAt || new Date(),
         };
 
-        // Pancarkan event real-time ke web admin dan mobile
+        // pancarkan event real-time ke web admin dan mobile
         io.emit('payment:received', payload);
         io.emit('payment:settled', payload);
 
@@ -243,8 +245,8 @@ export const simulatePayQris = async (req: Request, res: Response): Promise<void
     }
 };
 
-// GET /api/payments/status/:id
-// Polling status transaksi oleh Mobile App
+// get /api/payments/status/:id
+// polling status transaksi oleh mobile app
 export const checkPaymentStatus = async (req: Request, res: Response): Promise<void> => {
     try {
         const id = req.params['id'] as string;
@@ -279,8 +281,8 @@ export const checkPaymentStatus = async (req: Request, res: Response): Promise<v
     }
 };
 
-// GET /api/admin/payments
-// Mengambil daftar seluruh riwayat & status pembayaran untuk Admin Dashboard
+// get /api/admin/payments
+// mengambil daftar seluruh riwayat & status pembayaran untuk admin dashboard
 export const getAdminPayments = async (req: Request, res: Response): Promise<void> => {
     try {
         const [transactions, bills] = await Promise.all([
@@ -288,7 +290,7 @@ export const getAdminPayments = async (req: Request, res: Response): Promise<voi
             BillModel.findAll(),
         ]);
 
-        // Hitung total terkumpul dari transaksi SETTLEMENT
+        // hitung total terkumpul dari transaksi settlement
         const settled = transactions.filter((t) => t.status === 'SETTLEMENT');
         const totalCollected = settled.reduce((sum, t) => sum + t.amount, 0);
         const qrisCount = settled.filter((t) => t.paymentChannel.startsWith('QRIS')).length;
@@ -298,7 +300,7 @@ export const getAdminPayments = async (req: Request, res: Response): Promise<voi
         const unpaidAmount = unpaidBills.reduce((sum, b) => sum + b.amount, 0);
         const totalBilledAmount = bills.reduce((sum, b) => sum + b.amount, 0);
 
-        // Map ke format PendingPayment / PaymentVerification yang dibutuhkan admin
+        // map ke format pendingpayment / paymentverification yang dibutuhkan admin
         const formatted = transactions.map((t) => {
             const refDate = t.paidAt ? new Date(t.paidAt) : new Date(t.createdAt);
             const formattedDate = refDate.toLocaleDateString('id-ID', {
@@ -353,8 +355,8 @@ export const getAdminPayments = async (req: Request, res: Response): Promise<voi
     }
 };
 
-// POST /api/payments/bills
-// Membuat tagihan baru oleh Admin
+// post /api/payments/bills
+// membuat tagihan baru oleh admin
 export const createBill = async (req: Request, res: Response): Promise<void> => {
     try {
         const { residentName, unit, month, amount, dueDate, userId, sasaran, description } = req.body;
@@ -382,7 +384,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
             try {
                 io.emit('bill:created', bill);
             } catch {
-                // Abaikan error socket
+                // abaikan error socket
             }
 
             res.status(201).json({
@@ -393,7 +395,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
-        // Tagihan massal dari Admin untuk warga terdaftar saat ini
+        // tagihan massal dari admin untuk warga terdaftar saat ini
         const residentUsers = await UserModel.findResidents();
 
         let targetUsers = residentUsers;
@@ -435,7 +437,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
             try {
                 createdBills.forEach((b) => io.emit('bill:created', b));
             } catch {
-                // Abaikan error socket
+                // abaikan error socket
             }
 
             res.status(201).json({
@@ -460,7 +462,7 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
         try {
             io.emit('bill:created', bill);
         } catch {
-            // Abaikan error socket
+            // abaikan error socket
         }
 
         res.status(201).json({
@@ -476,8 +478,8 @@ export const createBill = async (req: Request, res: Response): Promise<void> => 
     }
 };
 
-// GET /api/payments/bills
-// Mengambil semua daftar tagihan
+// get /api/payments/bills
+// mengambil semua daftar tagihan
 export const getBills = async (req: Request, res: Response): Promise<void> => {
     try {
         const bills = await BillModel.findAllWithTransactions();
@@ -493,8 +495,8 @@ export const getBills = async (req: Request, res: Response): Promise<void> => {
     }
 };
 
-// POST /api/payments/verify/:id
-// Verifikasi / Persetujuan pembayaran oleh Admin (Setujui / Tolak)
+// post /api/payments/verify/:id
+// verifikasi / persetujuan pembayaran oleh admin (setujui / tolak)
 export const verifyPayment = async (req: Request, res: Response): Promise<void> => {
     try {
         const id = req.params['id'] as string;
@@ -521,6 +523,14 @@ export const verifyPayment = async (req: Request, res: Response): Promise<void> 
             await BillModel.updateStatus(transaction.billId, 'PAID');
         }
 
+        await AuditLogModel.recordSafe({
+            actorRole: 'ADMIN',
+            action: decision === 'approved' ? 'APPROVE_PAYMENT' : 'REJECT_PAYMENT',
+            entity: 'Transaction',
+            entityId: id,
+            details: `Verifikasi pembayaran ${transaction.residentName} sebesar Rp ${transaction.amount}`,
+        });
+
         try {
             io.emit('payment:verified', {
                 id,
@@ -529,7 +539,7 @@ export const verifyPayment = async (req: Request, res: Response): Promise<void> 
                 billId: transaction.billId
             });
         } catch {
-            // Abaikan error socket
+            // abaikan error socket
         }
 
         res.json({
@@ -545,8 +555,8 @@ export const verifyPayment = async (req: Request, res: Response): Promise<void> 
     }
 };
 
-// GET /api/payments/my-history
-// Mengambil riwayat transaksi pembayaran milik user / warga
+// get /api/payments/my-history
+// mengambil riwayat transaksi pembayaran milik user / warga
 export const getMyPaymentHistory = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const userId = req.user?.id;
@@ -569,8 +579,8 @@ export const getMyPaymentHistory = async (req: AuthenticatedRequest, res: Respon
     }
 };
 
-// POST /api/payments/manual-transfer
-// Submit bukti konfirmasi transfer manual bank dari mobile warga
+// post /api/payments/manual-transfer
+// submit bukti konfirmasi transfer manual bank dari mobile warga
 export const submitManualTransfer = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
         const { billId, amount, residentName, unit, bankName, senderAccount, notes } = req.body;
@@ -586,7 +596,7 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
 
         const transactionId = `TRX-TF-${Date.now()}`;
 
-        // Cari bill aktif milik user ini
+        // cari bill aktif milik user ini
         const activeBill = billId
             ? await BillModel.findById(parseInt(String(billId), 10))
             : req.user?.id
@@ -605,7 +615,7 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
             qrisData: notes || senderAccount || 'Konfirmasi Transfer Manual Warga',
         });
 
-        // Broadcast real-time ke admin website
+        // broadcast real-time ke admin website
         try {
             io.emit('payment:created', {
                 id: transaction.id,
@@ -617,7 +627,7 @@ export const submitManualTransfer = async (req: AuthenticatedRequest, res: Respo
                 createdAt: transaction.createdAt
             });
         } catch {
-            // Abaikan error socket
+            // abaikan error socket
         }
 
         res.status(201).json({

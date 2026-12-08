@@ -1,3 +1,4 @@
+// query db tabel gate + log gerbang, biar controller ga kepenuhan prisma
 import { prisma } from '../config/database';
 import { Action, GateStatus } from '@prisma/client';
 

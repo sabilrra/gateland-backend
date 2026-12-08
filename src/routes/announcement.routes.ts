@@ -9,16 +9,16 @@ import { authMiddleware, roleGuard } from '../middlewares/auth.middleware';
 
 const router = Router();
 
-// GET /api/announcements — Publik / Terautentikasi
+// get /api/announcements — publik / terautentikasi
 router.get('/', getAnnouncements);
 
-// POST /api/announcements — Admin
+// post /api/announcements — admin
 router.post('/', authMiddleware, roleGuard('ADMIN'), createAnnouncement);
 
-// PUT /api/announcements/:id — Admin
+// put /api/announcements/:id — admin
 router.put('/:id', updateAnnouncement);
 
-// DELETE /api/announcements/:id — Admin
+// delete /api/announcements/:id — admin
 router.delete('/:id', deleteAnnouncement);
 
 export default router;

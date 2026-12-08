@@ -1,7 +1,8 @@
+// satpam cek format input dr body (pake zod) sebelum diproses controller
 import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodIssue } from 'zod';
 
-// Validasi request body menggunakan Zod schema
+// validasi request body menggunakan zod schema
 export const validate = (schema: ZodSchema) => {
     return (req: Request, res: Response, next: NextFunction): void => {
         const result = schema.safeParse(req.body);

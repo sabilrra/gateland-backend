@@ -1,3 +1,4 @@
+// query db nyimpen & ngecek kode otp buat lupa password
 import { prisma } from '../config/database';
 
 export const OtpModel = {
